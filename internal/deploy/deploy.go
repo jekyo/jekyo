@@ -210,7 +210,7 @@ func (d *Deployer) List(ctx context.Context) ([]AppInfo, error) {
 				continue // completed job pods (backups, crons) are not app pods
 			}
 			info.PodsTotal++
-			if isReady(p) {
+			if PodReady(p) {
 				info.PodsReady++
 			}
 			if svc := p.Labels[compile.LabelService]; svc != "" && !seen[svc] {
@@ -265,7 +265,10 @@ func (d *Deployer) Down(ctx context.Context, appName string, withVolumes bool) (
 	return true, nil
 }
 
-func isReady(p corev1.Pod) bool {
+// PodReady reports whether a pod has the Ready condition. A pod that is
+// not Ready is one a StatefulSet RollingUpdate will refuse to replace, so
+// callers outside this package need the same notion of readiness.
+func PodReady(p corev1.Pod) bool {
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
 			return true

@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -519,6 +520,17 @@ func doRestart(ctx context.Context, d *deploy.Deployer, appName, svc string) err
 		time.Now().UTC().Format(time.RFC3339)))
 	restarted := 0
 	sel := metav1.ListOptions{LabelSelector: podSelector(appName, svc)}
+	// Snapshot the pods that are already stuck, before the patch. A
+	// StatefulSet RollingUpdate refuses to delete a pod unless the existing
+	// ones are Running and Ready, so a crash-looping pod blocks its own
+	// replacement forever and the annotation alone restarts nothing
+	// (issue #40). Those pods have to be deleted outright. Snapshotting
+	// first means a replacement pod that is merely still starting is never
+	// mistaken for a stuck one.
+	stuck, err := stuckPods(ctx, d, appName, sel)
+	if err != nil {
+		return err
+	}
 	deps, err := d.Client.Typed.AppsV1().Deployments(compile.NamespaceFor(appName)).List(ctx, sel)
 	if err != nil {
 		return err
@@ -546,7 +558,39 @@ func doRestart(ctx context.Context, d *deploy.Deployer, appName, svc string) err
 		}
 		return fmt.Errorf("nothing to restart for %s", target)
 	}
+	// Deleting rather than letting the container restart in place is also
+	// what clears a capped CrashLoopBackOff delay, which reaches five
+	// minutes after a few dozen restarts.
+	ns := compile.NamespaceFor(appName)
+	for _, name := range stuck {
+		if err := d.Client.Typed.CoreV1().Pods(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
 	return nil
+}
+
+// stuckPods names the pods matching sel that a rolling update will never
+// replace on its own: scheduled but not Ready, and not already going away.
+// Completed pods (CronJob runs share the app label) are left alone.
+func stuckPods(ctx context.Context, d *deploy.Deployer, appName string, sel metav1.ListOptions) ([]string, error) {
+	pods, err := d.Client.Typed.CoreV1().Pods(compile.NamespaceFor(appName)).List(ctx, sel)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, p := range pods.Items {
+		switch p.Status.Phase {
+		case corev1.PodRunning, corev1.PodPending:
+		default:
+			continue
+		}
+		if p.DeletionTimestamp != nil || deploy.PodReady(p) {
+			continue
+		}
+		names = append(names, p.Name)
+	}
+	return names, nil
 }
 
 func newRestartCmd() *cobra.Command {

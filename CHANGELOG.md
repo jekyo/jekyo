@@ -6,6 +6,27 @@ All notable changes to JEKYO are documented here. The format follows
 may contain breaking changes and patches never do. From 1.0 on, breaking
 changes only land in major versions.
 
+## [0.27.1] - 2026-11-08
+
+### Fixed
+
+- `jekyo restart` now deletes the pods that are not Ready, instead of only
+  bumping the pod template's `jekyo.io/restarted-at` annotation. That
+  annotation is enough for a Deployment, but a StatefulSet RollingUpdate
+  refuses to replace a pod unless the existing ones are Running and Ready,
+  so a crash-looping pod blocked its own restart forever: the command
+  printed `Restarted.` and nothing happened. Pods that are already Ready
+  are still left to the controller, so a healthy multi-replica StatefulSet
+  keeps rolling one pod at a time. Deleting the pod is also what clears a
+  `CrashLoopBackOff` delay, which caps at five minutes and otherwise
+  outlasts the restart you just asked for. (issue #40)
+- `jekyo server preflight` accepts `--fix`, which its own findings have
+  been advertising ("fixable with --fix") since those checks were added.
+  Until now only `server install --fix` could apply them, and install also
+  re-runs the k3s installer — a control-plane restart nobody wants in
+  exchange for a one-line node remediation. Preflight's `--fix` applies the
+  fixable remediations and re-checks, and does nothing else. (issue #41)
+
 ## [0.27.0] - 2026-11-02
 
 ### Added

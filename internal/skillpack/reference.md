@@ -246,7 +246,8 @@ jekyo exec <app>/<service>[/<container>] -- <cmd>
 jekyo attach <app>/<service>[/<container>]   # stream the main process output; Ctrl+C detaches
 jekyo top [app] --json         # snapshot: per-pod cpu/mem/network/restarts, node cpu/mem/disk, volume usage; ALWAYS pass --json (network counters are cumulative; diff two snapshots for rates)
 jekyo ui                       # interactive TUI for humans; agents must NOT run this (use the --json commands)
-jekyo restart <app>[/<service>]
+jekyo restart <app>[/<service>]   # also deletes pods that are not Ready, which a
+                               # rolling update will not replace on its own
 jekyo history <app> | rollback <app> [rev]
 jekyo down [app] [--volumes]
 
@@ -259,7 +260,11 @@ jekyo volume copy <app>/<volume> --from <ctx> --to <ctx>
 jekyo registry login <host>
 jekyo images | build [-f file]
 jekyo vpn peers | add-peer | rm-peer | config
-jekyo server preflight <user@host> [--storage /storage]   # read-only checks
+jekyo server preflight <user@host> [--storage /storage] [--fix]
+                               # read-only without --fix; --fix applies the
+                               # remediations the report marks fixable and
+                               # re-checks, with NO k3s convergence, so it is
+                               # the safe way to fix a server running workloads
 jekyo server install <user@host> --ip <ip> [--storage /storage] [--domain d --acme-email e]
                  [--fix] [--pids-limit N] [--no-gpu] [--no-vpn] [--remove-docker]
                                # idempotent; re-run with the SAME flags to converge

@@ -50,10 +50,15 @@ func printPreflight(cmd *cobra.Command, results []provision.CheckResult) {
 
 func newServerPreflightCmd() *cobra.Command {
 	var storage string
+	var fix bool
 	cmd := &cobra.Command{
 		Use:   "preflight <user@host>",
-		Short: "Check a server without changing anything",
-		Args:  cobra.ExactArgs(1),
+		Short: "Check a server, optionally remediating what --fix can",
+		Long: "Check a server. Without --fix nothing on the server changes.\n\n" +
+			"With --fix, apply the remediations the report marks fixable and re-check.\n" +
+			"This touches only what those fixes touch — unlike `server install --fix`,\n" +
+			"no k3s convergence follows, so it is safe on a server running workloads.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ssh, err := dial(args[0])
 			if err != nil {
@@ -67,6 +72,23 @@ func newServerPreflightCmd() *cobra.Command {
 			}
 			results := provision.Preflight(facts, in.Cfg)
 			printPreflight(cmd, results)
+			// Fix before the Blocking check: a FAIL may itself be fixable.
+			if fix {
+				fixable := provision.Fixables(results)
+				if len(fixable) == 0 {
+					cmd.Println("\nNothing to fix.")
+				} else {
+					if err := in.ApplyFixes(results); err != nil {
+						return err
+					}
+					if facts, err = in.GatherFacts(); err != nil {
+						return err
+					}
+					results = provision.Preflight(facts, in.Cfg)
+					cmd.Println()
+					printPreflight(cmd, results)
+				}
+			}
 			if provision.Blocking(results) {
 				return fmt.Errorf("preflight has failures")
 			}
@@ -75,6 +97,7 @@ func newServerPreflightCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&storage, "storage", "/storage", "planned storage path (for the disk-space check)")
+	cmd.Flags().BoolVar(&fix, "fix", false, "apply the fixable remediations, then re-check (no k3s convergence)")
 	return cmd
 }
 
