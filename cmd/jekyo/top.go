@@ -22,6 +22,7 @@ import (
 	"github.com/jekyo/jekyo/internal/compile"
 	"github.com/jekyo/jekyo/internal/contexts"
 	"github.com/jekyo/jekyo/internal/deploy"
+	"github.com/jekyo/jekyo/internal/health"
 )
 
 // The metrics API (metrics.k8s.io, served by k3s's bundled metrics-server)
@@ -67,26 +68,6 @@ type topBackup struct {
 	Schedule   string `json:"schedule"`
 	LastAgeSec int64  `json:"lastSuccessAgeSeconds"` // -1 = never
 	Overdue    bool   `json:"overdue"`
-}
-
-// cronInterval estimates a cron schedule's period for freshness checks.
-func cronInterval(spec string) time.Duration {
-	f := strings.Fields(spec)
-	if len(f) == 5 {
-		var n int
-		if _, err := fmt.Sscanf(f[0], "*/%d", &n); err == nil && f[1] == "*" {
-			return time.Duration(n) * time.Minute
-		}
-		if _, err := fmt.Sscanf(f[1], "*/%d", &n); err == nil {
-			return time.Duration(n) * time.Hour
-		}
-		if f[1] != "*" && f[2] == "*" && f[4] == "*" && f[3] == "*" {
-			if f[4] == "*" {
-				return 24 * time.Hour
-			}
-		}
-	}
-	return 24 * time.Hour
 }
 
 type topVolume struct {
@@ -262,14 +243,11 @@ func gatherTop(ctx context.Context, d *deploy.Deployer, contextName, app string)
 				Schedule:   cj.Spec.Schedule,
 				LastAgeSec: -1,
 			}
-			iv := cronInterval(cj.Spec.Schedule)
-			if cj.Status.LastSuccessfulTime != nil {
-				age := time.Since(cj.Status.LastSuccessfulTime.Time)
-				b.LastAgeSec = int64(age.Seconds())
-				b.Overdue = age > 2*iv
-			} else {
-				b.Overdue = time.Since(cj.CreationTimestamp.Time) > 2*iv
+			st := health.BackupState(cj, time.Now())
+			if !st.LastSuccess.IsZero() {
+				b.LastAgeSec = int64(time.Since(st.LastSuccess).Seconds())
 			}
+			b.Overdue = st.Overdue
 			snap.Backups = append(snap.Backups, b)
 		}
 	}

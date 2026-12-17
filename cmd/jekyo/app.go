@@ -158,7 +158,7 @@ func newUpCmd() *cobra.Command {
 			if !hasTarget {
 				// the app runs; only its backups wait (issue #28)
 				fmt.Fprintf(cmd.ErrOrStderr(), "warning: backups for %s are suspended: this server has no backup target.\n"+
-					"  Run 'jekyo backup config', then 'jekyo up' again to schedule them.\n", strings.Join(backedUp, ", "))
+					"  Run 'jekyo backup config' to schedule them.\n", strings.Join(backedUp, ", "))
 			}
 			cmd.Println("Watch progress with: jekyo ps", app.Name)
 			return nil

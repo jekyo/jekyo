@@ -412,6 +412,9 @@ func validate(app *App) error {
 		if svc.Health != nil && svc.Health.Grace < 0 {
 			bad("%s: health.grace must be positive seconds", p)
 		}
+		if svc.Health != nil && svc.Health.Timeout < 0 {
+			bad("%s: health.timeout must be positive seconds", p)
+		}
 		if n := svc.Network; n != nil {
 			switch n.Egress {
 			case "", "restricted", "internal":

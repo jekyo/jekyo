@@ -220,6 +220,9 @@ type Health struct {
 	// Grace is the startup budget in seconds (startupProbe); the app may
 	// take this long to become healthy before liveness applies. Default 60.
 	Grace int `yaml:"grace"`
+	// Timeout is how many seconds one probe may take; 0 keeps the
+	// Kubernetes default of 1.
+	Timeout int `yaml:"timeout"`
 }
 
 // GraceSeconds resolves the startup budget default.

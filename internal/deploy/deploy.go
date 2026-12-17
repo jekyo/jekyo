@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	sigsyaml "sigs.k8s.io/yaml"
 
 	"github.com/jekyo/jekyo/internal/compile"
@@ -321,6 +322,41 @@ func (d *Deployer) EnsureBackupSecret(ctx context.Context, appName string) error
 	}
 	_, err = d.Client.Typed.CoreV1().Secrets(ns).Create(ctx, dst, metav1.CreateOptions{})
 	return err
+}
+
+// SyncBackupTarget hands the cluster backup target to every deployed app
+// with scheduled backups and resumes those that were waiting for one.
+// Returns the apps it reached.
+func (d *Deployer) SyncBackupTarget(ctx context.Context) ([]string, error) {
+	cjs, err := d.Client.Typed.BatchV1().CronJobs("").List(ctx, metav1.ListOptions{LabelSelector: "jekyo.io/backup=true"})
+	if err != nil {
+		return nil, err
+	}
+	var apps []string
+	seen := map[string]bool{}
+	for _, cj := range cjs.Items {
+		app := cj.Labels[compile.LabelApp]
+		if app == "" {
+			continue
+		}
+		if !seen[app] {
+			if err := d.EnsureBackupSecret(ctx, app); err != nil {
+				return apps, fmt.Errorf("app %s: %w", app, err)
+			}
+			seen[app] = true
+			apps = append(apps, app)
+		}
+		// only undo jekyo's own suspension, never an operator's
+		if cj.Annotations[compile.BackupSuspendedAnnotation] == "" {
+			continue
+		}
+		patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:null}},"spec":{"suspend":false}}`, compile.BackupSuspendedAnnotation)
+		if _, err := d.Client.Typed.BatchV1().CronJobs(cj.Namespace).Patch(ctx, cj.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+			return apps, fmt.Errorf("resuming %s/%s: %w", cj.Namespace, cj.Name, err)
+		}
+	}
+	sort.Strings(apps)
+	return apps, nil
 }
 
 // ApplyManifest re-applies a previously rendered manifest (rollback):

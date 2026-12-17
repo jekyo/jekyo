@@ -304,6 +304,11 @@
             "grace": {
               "type": "integer",
               "description": "Startup budget in seconds before liveness applies (default 60)."
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Seconds one probe may take before it counts as failed (default 1)."
             }
           }
         },

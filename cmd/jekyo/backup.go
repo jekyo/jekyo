@@ -105,7 +105,13 @@ data protects against mistakes, not hardware.`,
 				target = compile.LocalBackupHostPath + " on the server"
 			}
 			cmd.Println("Backup target configured:", target)
-			cmd.Println("Volumes with a backup: schedule will use it on their next 'jekyo up'.")
+			apps, err := d.SyncBackupTarget(ctx)
+			if err != nil {
+				return fmt.Errorf("the target is stored, but handing it to deployed apps failed: %w", err)
+			}
+			if len(apps) > 0 {
+				cmd.Println("Now used by:", strings.Join(apps, ", "))
+			}
 			cmd.Println("IMPORTANT: the encryption password lives only in this cluster. Export a copy:")
 			cmd.Println("  jekyo kubectl -- get secret -n kube-system jekyo-backup -o yaml > backup-secret.yaml")
 			return nil

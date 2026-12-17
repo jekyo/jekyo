@@ -381,6 +381,10 @@ func backupCronJobs(app *dsl.App, volName string, isStandalone, noTarget bool) [
 	return out
 }
 
+// backupDeadlineSeconds bounds one scheduled run. Generous, because a first
+// upload can be slow; restic resumes from what an aborted run uploaded.
+const backupDeadlineSeconds = 12 * 60 * 60
+
 func backupCronJob(app *dsl.App, volName, claimName string, replica, replicas int, noTarget bool) *batchv1.CronJob {
 	b := app.Volumes[volName].Backup
 	script := fmt.Sprintf(
@@ -406,6 +410,9 @@ func backupCronJob(app *dsl.App, volName, claimName string, replica, replicas in
 			JobTemplate: batchv1.JobTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: l},
 				Spec: batchv1.JobSpec{
+					// a run that cannot start would otherwise stay active
+					// forever, and Forbid then blocks every later one
+					ActiveDeadlineSeconds: ptrInt64(backupDeadlineSeconds),
 					Template: corev1.PodTemplateSpec{
 						ObjectMeta: metav1.ObjectMeta{Labels: l},
 						Spec:       podSpec,
@@ -417,7 +424,7 @@ func backupCronJob(app *dsl.App, volName, claimName string, replica, replicas in
 	if noTarget {
 		suspend := true
 		cj.Spec.Suspend = &suspend
-		cj.Annotations = map[string]string{BackupSuspendedAnnotation: "no backup target: run 'jekyo backup config', then 'jekyo up'"}
+		cj.Annotations = map[string]string{BackupSuspendedAnnotation: "no backup target: run 'jekyo backup config'"}
 	}
 	return cj
 }
@@ -791,9 +798,10 @@ func container(name string, svc dsl.Service) (*corev1.Container, error) {
 		// after it passes, readiness sheds traffic and liveness restarts
 		// only the truly wedged (issue #16)
 		grace := int32(h.GraceSeconds())
-		c.StartupProbe = &corev1.Probe{ProbeHandler: handler, PeriodSeconds: 5, FailureThreshold: (grace + 4) / 5}
-		c.ReadinessProbe = &corev1.Probe{ProbeHandler: handler, PeriodSeconds: 10, FailureThreshold: 3}
-		c.LivenessProbe = &corev1.Probe{ProbeHandler: handler, PeriodSeconds: 10, FailureThreshold: 3}
+		timeout := int32(h.Timeout) // 0 leaves the Kubernetes default (1s)
+		c.StartupProbe = &corev1.Probe{ProbeHandler: handler, PeriodSeconds: 5, FailureThreshold: (grace + 4) / 5, TimeoutSeconds: timeout}
+		c.ReadinessProbe = &corev1.Probe{ProbeHandler: handler, PeriodSeconds: 10, FailureThreshold: 3, TimeoutSeconds: timeout}
+		c.LivenessProbe = &corev1.Probe{ProbeHandler: handler, PeriodSeconds: 10, FailureThreshold: 3, TimeoutSeconds: timeout}
 	}
 	return c, nil
 }
@@ -1084,6 +1092,8 @@ func mergeLabels(a, b map[string]string) map[string]string {
 }
 
 func ptrInt32(v int32) *int32 { return &v }
+
+func ptrInt64(v int64) *int64 { return &v }
 
 func accessMode(v dsl.Volume) corev1.PersistentVolumeAccessMode {
 	if v.Access == "rwx" {

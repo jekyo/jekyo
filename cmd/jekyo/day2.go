@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,6 +26,7 @@ import (
 	"github.com/jekyo/jekyo/internal/compile"
 	"github.com/jekyo/jekyo/internal/contexts"
 	"github.com/jekyo/jekyo/internal/deploy"
+	"github.com/jekyo/jekyo/internal/health"
 )
 
 // splitTarget parses "app" or "app/service".
@@ -656,9 +658,21 @@ func newStatusCmd() *cobra.Command {
 					fmt.Fprintf(w, "  %s\tcronjob\tsuspended: %s\n", cj.Name, why)
 					continue
 				}
+				if cj.Labels["jekyo.io/backup"] == "true" {
+					fmt.Fprintf(w, "  %s\tbackup\t%s, %s\n", cj.Name, cj.Spec.Schedule, backupNote(cj, time.Now()))
+					continue
+				}
 				fmt.Fprintf(w, "  %s\tcronjob\t%s, last run %s\n", cj.Name, cj.Spec.Schedule, lastRun)
 			}
 			w.Flush()
+
+			if pods, err := d.Client.Typed.CoreV1().Pods(compile.NamespaceFor(appName)).List(ctx, metav1.ListOptions{LabelSelector: compile.LabelApp}); err == nil {
+				for _, p := range pods.Items {
+					if why := health.PodProblem(p); why != "" {
+						fmt.Fprintf(out, "PROBLEM:  %s: %s\n", p.Name, why)
+					}
+				}
+			}
 
 			ings, _ := d.Client.Typed.NetworkingV1().Ingresses(compile.NamespaceFor(appName)).List(ctx, metav1.ListOptions{LabelSelector: compile.LabelApp})
 			for _, ing := range ings.Items {
@@ -700,6 +714,20 @@ func newStatusCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// backupNote reports a backup by its last success; a last run that never
+// finished says nothing about whether the data is safe.
+func backupNote(cj batchv1.CronJob, now time.Time) string {
+	b := health.BackupState(cj, now)
+	note := "never succeeded"
+	if !b.LastSuccess.IsZero() {
+		note = "last success " + ago(b.LastSuccess)
+	}
+	if b.Overdue {
+		note += "  OVERDUE"
+	}
+	return note
 }
 
 func newHistoryCmd() *cobra.Command {

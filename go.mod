@@ -8,6 +8,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/lithammer/fuzzysearch v1.1.8
 	github.com/muesli/reflow v0.3.0
+	github.com/robfig/cron/v3 v3.0.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.31.0
 	golang.org/x/term v0.27.0
