@@ -169,11 +169,11 @@ func DiskProblems(df string) []health.Problem {
 			continue
 		}
 		used, err := strconv.Atoi(strings.TrimSuffix(f[4], "%"))
-		mount := strings.Join(f[5:], " ")
-		if err != nil || used < DiskWarnPct || seen[mount] {
+		device, mount := f[0], strings.Join(f[5:], " ")
+		if err != nil || used < DiskWarnPct || seen[device] {
 			continue
 		}
-		seen[mount] = true
+		seen[device] = true
 		out = append(out, health.Problem{Key: "disk/" + mount, Summary: fmt.Sprintf("disk %s is %d%% full", mount, used)})
 	}
 	return out

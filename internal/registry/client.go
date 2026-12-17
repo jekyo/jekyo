@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 )
 
@@ -97,4 +98,92 @@ func (c *Client) Tags(repo string) ([]string, error) {
 		return nil, err
 	}
 	return body.Tags, nil
+}
+
+// Manifest is one stored manifest: an image, or an index pointing at
+// several (buildx writes an index even for a single platform, to attach
+// provenance).
+type Manifest struct {
+	Digest   string
+	Children []string // digests an index points at; empty for an image
+}
+
+// Manifest resolves a tag or digest. found is false when it does not exist.
+func (c *Client) Manifest(repo, ref string) (m Manifest, found bool, _ error) {
+	resp, err := c.do(http.MethodGet, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), manifestAccept)
+	if err != nil {
+		return m, false, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return m, false, nil
+	default:
+		return m, false, fmt.Errorf("registry manifest %s:%s: status %d", repo, ref, resp.StatusCode)
+	}
+	var body struct {
+		Manifests []struct {
+			Digest string `json:"digest"`
+		} `json:"manifests"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return m, false, fmt.Errorf("registry manifest %s:%s: %w", repo, ref, err)
+	}
+	m.Digest = resp.Header.Get("Docker-Content-Digest")
+	if m.Digest == "" {
+		return m, false, fmt.Errorf("registry manifest %s:%s: no digest in the answer", repo, ref)
+	}
+	for _, child := range body.Manifests {
+		m.Children = append(m.Children, child.Digest)
+	}
+	return m, true, nil
+}
+
+// DeleteManifest removes a manifest and every tag pointing at it. The
+// layers stay on disk until the registry's garbage collector runs.
+func (c *Client) DeleteManifest(repo, digest string) error {
+	resp, err := c.do(http.MethodDelete, fmt.Sprintf("/v2/%s/manifests/%s", repo, digest), "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusNotFound {
+		return fmt.Errorf("deleting %s@%s: status %d", repo, digest, resp.StatusCode)
+	}
+	return nil
+}
+
+// Unused picks what can go from one repository: the tags that are not
+// needed, and the manifests only they reach. Two tags can share a manifest
+// (identical builds) and two indexes can share a child, so anything a
+// needed tag reaches is kept.
+func Unused(tags map[string]Manifest, needed func(tag string) bool) (unusedTags, digests []string) {
+	keep := map[string]bool{}
+	for tag, m := range tags {
+		if needed(tag) {
+			keep[m.Digest] = true
+			for _, child := range m.Children {
+				keep[child] = true
+			}
+		}
+	}
+	drop := map[string]bool{}
+	for tag, m := range tags {
+		if needed(tag) || keep[m.Digest] {
+			continue
+		}
+		unusedTags = append(unusedTags, tag)
+		for _, d := range append([]string{m.Digest}, m.Children...) {
+			if !keep[d] {
+				drop[d] = true
+			}
+		}
+	}
+	for d := range drop {
+		digests = append(digests, d)
+	}
+	sort.Strings(unusedTags)
+	sort.Strings(digests)
+	return unusedTags, digests
 }

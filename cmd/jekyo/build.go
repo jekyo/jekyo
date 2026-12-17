@@ -173,6 +173,7 @@ func newImagesCmd() *cobra.Command {
 			return w.Flush()
 		},
 	}
+	cmd.AddCommand(newImagesPruneCmd())
 	return cmd
 }
 

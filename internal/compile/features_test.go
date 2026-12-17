@@ -301,3 +301,14 @@ func containerOf(t *testing.T, objs []runtime.Object) corev1.Container {
 	t.Fatal("no workload found")
 	return corev1.Container{}
 }
+
+func TestHealthTimeout(t *testing.T) {
+	for health, want := range map[string]int32{"{path: /}": 0, "{path: /, timeout: 7}": 7} {
+		c := containerOf(t, mustParseCompile(t, "app: a\nservices:\n  web: {image: x, port: 80, health: "+health+"}\n"))
+		for _, p := range []*corev1.Probe{c.StartupProbe, c.ReadinessProbe, c.LivenessProbe} {
+			if p.TimeoutSeconds != want {
+				t.Errorf("health %s: probe timeout %d, want %d", health, p.TimeoutSeconds, want)
+			}
+		}
+	}
+}
