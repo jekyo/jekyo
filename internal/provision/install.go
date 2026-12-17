@@ -13,7 +13,7 @@ import (
 
 // DefaultK3sVersion is the pinned k3s release installed when --k3s-version
 // is not given.
-const DefaultK3sVersion = "v1.31.5+k3s1"
+const DefaultK3sVersion = "v1.36.7+k3s1"
 
 const (
 	k3sManifestsDir = "/var/lib/rancher/k3s/server/manifests"
@@ -110,6 +110,10 @@ func (in *Installer) Install(f Facts, creds Credentials) error {
 	cfg := in.Cfg
 	gpu := len(f.GPUs) > 0 && !cfg.NoGPU
 	vpn := !cfg.NoVPN && f.Wireguard
+	version, err := convergeVersion(f.K3sVersion, cfg.K3sVersion)
+	if err != nil {
+		return err
+	}
 
 	// Container signals must work before anything that signals its own
 	// children is deployed: under AppArmor 4+ containerd's generated
@@ -145,10 +149,6 @@ func (in *Installer) Install(f Facts, creds Credentials) error {
 		return err
 	}
 
-	version := cfg.K3sVersion
-	if version == "" {
-		version = DefaultK3sVersion
-	}
 	verb := "installing"
 	if f.K3sVersion != "" {
 		verb = "converging"

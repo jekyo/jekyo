@@ -23,6 +23,7 @@ func newServerCmd() *cobra.Command {
 	cmd.AddCommand(
 		newServerPreflightCmd(),
 		newServerInstallCmd(),
+		newServerUpgradeCmd(),
 		newServerUninstallCmd(),
 		newServerInfoCmd(),
 		newServerHardenCmd(),
@@ -255,7 +256,7 @@ func newServerInstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cfg.InternalDomain, "internal-domain", "cluster.local", "cluster-internal DNS suffix (e.g. jekyo.internal); affects only in-cluster/VPN names")
 	cmd.Flags().StringVar(&cfg.AcmeEmail, "acme-email", "", "Let's Encrypt account email (required with --domain)")
 	cmd.Flags().StringVar(&name, "name", "", "context name (default: derived from --ip)")
-	cmd.Flags().StringVar(&cfg.K3sVersion, "k3s-version", "", "k3s version (default "+provision.DefaultK3sVersion+")")
+	cmd.Flags().StringVar(&cfg.K3sVersion, "k3s-version", "", "k3s version for a new server (default "+provision.DefaultK3sVersion+"); an existing one keeps its version, see 'server upgrade'")
 	cmd.Flags().IntVar(&cfg.PidsLimit, "pids-limit", 0, "max processes per pod, cluster-wide (default: kubelet's); pass it again on every re-install")
 	cmd.Flags().BoolVar(&cfg.NoVPN, "no-vpn", false, "skip the WireGuard VPN addon")
 	cmd.Flags().BoolVar(&cfg.NoGPU, "no-gpu", false, "skip NVIDIA setup even if a GPU is present")
@@ -263,6 +264,56 @@ func newServerInstallCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&cfg.RemoveDocker, "remove-docker", false, "purge a detected Docker engine before installing")
 	cmd.Flags().BoolVar(&purgeDockerData, "purge-docker-data", false, "with --remove-docker: also delete /var/lib/docker (asks confirmation)")
 	return cmd
+}
+
+// newServerUpgradeCmd moves k3s to the newest release jekyo has been
+// tested through, one Kubernetes minor at a time.
+func newServerUpgradeCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "upgrade",
+		Short: "Upgrade Kubernetes (k3s) on the current context's server",
+		Long: `Upgrades k3s one Kubernetes minor version at a time up to ` + provision.DefaultK3sVersion + `.
+
+Each step downloads and verifies k3s, copies the datastore, swaps the binary
+and checks the server; if a step fails, the previous version and datastore
+are restored and the upgrade stops there. App containers keep running, but
+deploys and restarts wait while k3s itself restarts.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, ssh, err := contextSSH()
+			if err != nil {
+				return err
+			}
+			defer ssh.Close()
+			in := &provision.Installer{SSH: ssh, Out: cmd.OutOrStdout()}
+			facts, err := in.GatherFacts()
+			if err != nil {
+				return err
+			}
+			if facts.K3sVersion == "" {
+				return fmt.Errorf("no k3s on %s", m.SSH)
+			}
+			path, err := provision.UpgradePath(facts.K3sVersion)
+			if err != nil {
+				return err
+			}
+			if len(path) == 0 {
+				cmd.Printf("%s runs k3s %s; nothing to upgrade.\n", m.Name, facts.K3sVersion)
+				return nil
+			}
+			cmd.Printf("%s runs k3s %s. Steps: %s\n", m.Name, facts.K3sVersion, strings.Join(path, " → "))
+			if !confirm(cmd, fmt.Sprintf("Upgrade %s (%s)? Some pods may restart.", m.Name, m.SSH)) {
+				return fmt.Errorf("aborted")
+			}
+			for _, v := range path {
+				if err := in.Upgrade(v); err != nil {
+					return err
+				}
+			}
+			cmd.Println("Done. Check the apps with: jekyo ls")
+			return nil
+		},
+	}
 }
 
 func newServerUninstallCmd() *cobra.Command {
