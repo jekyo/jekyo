@@ -79,6 +79,9 @@ services:               # required, at least one
       command: ["mysqladmin", "ping"]   # exec probe (mutually exclusive with path)
       port: 8080              # default: main port
       grace: 300              # startup budget seconds before liveness applies (default 60)
+      timeout: 5              # seconds one probe may take (default 1). Raise it
+                              # for an app that answers slowly under load:
+                              # three slow answers in a row restart it
     secrets:                  # like env, but delivered via a Kubernetes Secret
       ADMIN_PW: ${ADMIN_PW}   # (secretKeyRef, redacted in jekyo render)
     files:                    # operator-supplied files, no image rebuild
@@ -184,7 +187,13 @@ inputs:                 # TEMPLATES ONLY; resolved and stripped by jekyo init
   than resolved to replica 0.
 - A volume with `backup:` on a server without a backup target still
   deploys: its backup CronJob is created suspended and `jekyo up` warns.
-  Run `jekyo backup config`, then `jekyo up` again to schedule it.
+  `jekyo backup config` then hands the target to every deployed app and
+  resumes the suspended backups; no second `jekyo up` is needed.
+- `jekyo status <app>` shows each backup's last SUCCESS and marks it
+  `OVERDUE` after two missed runs, and prints a `PROBLEM:` line for every
+  pod that cannot start. Read both before calling an app healthy.
+- `jekyo server install` never changes the k3s version of a running
+  server; only `jekyo server upgrade` does.
 - A domain already served by another app on the server (or by the server
   itself, e.g. `registry.<domain>`) is refused before anything is applied;
   the error names the owner.
@@ -257,8 +266,16 @@ jekyo backup config|now|ls|restore   # <app>/<volume>[/<replica>]
 jekyo volume copy <app>/<volume> --from <ctx> --to <ctx>
                                # move a stateful app between servers: deploy
                                # on the destination, stop both sides, copy
+jekyo alerts check [-o json]   # what is wrong on this server right now: overdue
+                               # backups, pods that cannot run, expiring
+                               # certificates; exits 1 when there is anything
+jekyo alerts enable --webhook <url> | status | test | disable
+                               # a checker ON the server posts problems every
+                               # 5 min (also full disks, cluster down)
 jekyo registry login <host>
 jekyo images | build [-f file]
+jekyo images prune [--dry-run] # delete registry images nothing runs or can
+                               # roll back to; asks first. Not during a deploy
 jekyo vpn peers | add-peer | rm-peer | config
 jekyo server preflight <user@host> [--storage /storage] [--fix]
                                # read-only without --fix; --fix applies the
@@ -271,6 +288,8 @@ jekyo server install <user@host> --ip <ip> [--storage /storage] [--domain d --ac
                                # --ip must be an address the server actually
                                # has: preflight refuses anything else, since
                                # k3s binds it as --advertise-address
+jekyo server upgrade           # k3s, one Kubernetes minor at a time; asks first,
+                               # restores the old version if a step fails
 jekyo server info | harden     # health; fail2ban + automatic security updates
 jekyo context add <user@host> [--name n]   # adopt a server installed elsewhere
 jekyo context ls | use | rename <old> <new> | show [--show-secrets]

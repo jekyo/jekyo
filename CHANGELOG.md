@@ -6,6 +6,45 @@ All notable changes to JEKYO are documented here. The format follows
 may contain breaking changes and patches never do. From 1.0 on, breaking
 changes only land in major versions.
 
+## [Unreleased]
+
+### Added
+
+- `jekyo alerts`: `enable --webhook <url>` puts a checker on the server
+  that reports overdue backups, pods that cannot run, certificates within
+  14 days of expiry, disks over 80% full, and a cluster that does not
+  answer. It runs every five minutes from a systemd timer, outside the
+  cluster it watches. Slack, Discord and Mattermost webhooks work as they
+  are. `jekyo alerts check` runs the cluster checks once from your machine
+  and exits 1 when something is wrong.
+- `jekyo server upgrade` moves k3s forward one Kubernetes minor at a time,
+  up to v1.36.7. Every step copies the datastore first, and a step that
+  fails restores the previous version and stops.
+- `jekyo images prune` deletes registry images that no pod runs and no
+  stored release refers to, then frees the disk space. `--dry-run` lists
+  them.
+- `health.timeout` sets how many seconds a health probe may take. Without
+  it the Kubernetes default of 1 second still applies.
+
+### Changed
+
+- New servers get k3s v1.36.7; v1.31 no longer receives security fixes.
+- `jekyo server install` keeps the k3s version of a server that already
+  runs one, instead of reinstalling its own default. `--k3s-version` may
+  move it one minor forward, never back.
+- `jekyo status` reports a backup's last success instead of its last run,
+  marks overdue ones, and names pods that cannot start with the reason.
+- `jekyo backup config` hands the target to deployed apps immediately and
+  resumes backups that were suspended for lack of one.
+
+### Fixed
+
+- A scheduled backup that could not start stayed active forever and
+  blocked every later run. Runs now end after 12 hours. Existing apps get
+  the limit on their next `jekyo up`.
+- `jekyo top` and `jekyo ui` flagged healthy weekly backups as overdue
+  after two days: any schedule they did not recognise counted as daily.
+
 ## [0.27.1] - 2026-11-08
 
 ### Fixed

@@ -127,7 +127,10 @@ are one command and survive a dead server, as long as the bucket lives.
 | `jekyo ls` / `jekyo ps` | Deployed apps, their pods and state |
 | `jekyo logs <app> -f` | Stream logs for an app or one service |
 | `jekyo exec <app>/<svc>` | Shell into a running service |
-| `jekyo status <app>` | Rollout state, endpoints, certificates, events |
+| `jekyo status <app>` | Rollout state, backups, endpoints, certificates, events |
+| `jekyo alerts` | Webhook alerts: failed backups, broken apps, expiring certificates, full disks |
+| `jekyo images prune` | Delete registry images no app runs or can roll back to |
+| `jekyo server upgrade` | Upgrade Kubernetes, with rollback if a step fails |
 | `jekyo restart <app>[/<svc>]` | Rolling restart |
 | `jekyo history` / `jekyo rollback` | Release revisions; re-apply any of them |
 | `jekyo down <app>` | Remove workloads (volumes survive without `--volumes`) |
